@@ -138,20 +138,6 @@ export const MENU_REVIEW_ISSUE_STATUS_VALUES = Object.freeze(
   Object.values(MENU_REVIEW_ISSUE_STATUSES),
 );
 
-export const MENU_ORDER_BLOCKING_REVIEW_TAGS = Object.freeze([
-  'addon-parent',
-  'category',
-  'category-mismatch',
-  'choices',
-  'duplicate-name',
-  'layout',
-  'modeling',
-  'name',
-  'serving-choice',
-  'size-variation',
-  'spelling',
-]);
-
 export const ADMIN_INVITATION_STATUS = Object.freeze({
   PENDING: 'pending',
   ACCEPTED: 'accepted',

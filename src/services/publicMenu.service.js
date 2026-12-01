@@ -1,11 +1,8 @@
-import { MENU_ORDER_BLOCKING_REVIEW_TAGS } from '../config/constants.js';
 import MenuCategory from '../models/MenuCategory.js';
 import MenuItem from '../models/MenuItem.js';
 import { getMenuOptions } from './menuPricing.service.js';
 import { notFound } from '../utils/errors.js';
 import { toMediaDto } from '../utils/media.js';
-
-const ORDER_BLOCKING_TAGS = new Set(MENU_ORDER_BLOCKING_REVIEW_TAGS);
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -22,7 +19,7 @@ function isOrderable(item) {
   if (!item.isAvailable || item.isArchived) return false;
   if (!item.verified || item.needsReview) return false;
   if (item.hasUnresolvedBlockingIssues) return false;
-  return !(item.reviewTags ?? []).some((tag) => ORDER_BLOCKING_TAGS.has(tag));
+  return true;
 }
 
 function toPublicCategory(category, count = 0) {
@@ -93,6 +90,24 @@ export async function listCategories() {
   );
 }
 
+function recommendedItemsPipeline(filter, skip, limit) {
+  return [
+    { $match: filter },
+    {
+      $lookup: {
+        from: MenuCategory.collection.name,
+        localField: 'category',
+        foreignField: '_id',
+        as: 'category',
+      },
+    },
+    { $unwind: '$category' },
+    { $sort: { 'category.displayOrder': 1, displayOrder: 1, name: 1, _id: 1 } },
+    { $skip: skip },
+    { $limit: limit },
+  ];
+}
+
 export async function listMenuItems(query) {
   const filter = { ...PUBLIC_ITEM_FILTER };
 
@@ -110,24 +125,23 @@ export async function listMenuItems(query) {
     filter.$or = [{ name: search }, { description: search }, { includedItems: search }];
   }
 
-  const sort =
-    query.sort === 'price-asc'
-      ? { price: 1, displayOrder: 1 }
-      : query.sort === 'price-desc'
-        ? { price: -1, displayOrder: 1 }
-        : query.sort === 'name'
-          ? { name: 1 }
-          : { displayOrder: 1, name: 1 };
-
   const skip = (query.page - 1) * query.limit;
-  const [items, total] = await Promise.all([
-    MenuItem.find(filter)
-      .populate('category', 'name slug kind description displayOrder')
-      .sort(sort)
-      .skip(skip)
-      .limit(query.limit),
-    MenuItem.countDocuments(filter),
-  ]);
+  const itemsQuery =
+    query.sort === 'recommended'
+      ? MenuItem.aggregate(recommendedItemsPipeline(filter, skip, query.limit))
+      : MenuItem.find(filter)
+          .populate('category', 'name slug kind description displayOrder')
+          .sort(
+            query.sort === 'price-asc'
+              ? { price: 1, displayOrder: 1 }
+              : query.sort === 'price-desc'
+                ? { price: -1, displayOrder: 1 }
+                : { name: 1 },
+          )
+          .skip(skip)
+          .limit(query.limit);
+
+  const [items, total] = await Promise.all([itemsQuery, MenuItem.countDocuments(filter)]);
 
   return {
     items: items.map((item) => toPublicMenuItem(item)),

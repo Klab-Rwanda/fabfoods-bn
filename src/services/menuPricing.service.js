@@ -244,6 +244,7 @@ export function getMenuOptions(item) {
       displayOrder: group.displayOrder,
       options: (group.options ?? []).map((option) => ({
         name: option.name,
+        displayName: option.displayName || option.name,
         price: option.price,
         isDefault: option.isDefault,
         isAvailable: option.isAvailable,

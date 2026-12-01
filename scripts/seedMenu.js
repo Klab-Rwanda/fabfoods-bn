@@ -1,10 +1,16 @@
+import dns from 'node:dns';
 import { pathToFileURL } from 'node:url';
+import env from '../src/config/env.js';
 import { connectToDatabase, disconnectFromDatabase } from '../src/config/db.js';
 import MenuCategory from '../src/models/MenuCategory.js';
 import MenuItem from '../src/models/MenuItem.js';
 import menuPdfManifest from '../src/scripts/data/menu.pdf.manifest.js';
 import { syncBlockingFlags, upsertReviewIssues } from '../src/services/menuReview.service.js';
 import { buildMenuSeedData } from '../src/services/menuSeed.service.js';
+
+if (env.isDevelopment) {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+}
 
 export async function seedMenu({
   allowUnverified = false,

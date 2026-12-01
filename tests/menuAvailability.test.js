@@ -5,12 +5,7 @@ import app from '../src/app.js';
 import MenuCategory from '../src/models/MenuCategory.js';
 import MenuItem from '../src/models/MenuItem.js';
 import { API, cookieHeader, fetchCsrf } from './helpers/auth.js';
-import {
-  clearDatabase,
-  getMongoUri,
-  startTestDatabase,
-  stopTestDatabase,
-} from './helpers/db.js';
+import { clearDatabase, getMongoUri, startTestDatabase, stopTestDatabase } from './helpers/db.js';
 
 beforeAll(async () => {
   await startTestDatabase();
@@ -60,6 +55,7 @@ describe('public menu availability', () => {
       reviewStatus: 'verified',
       isAvailable: true,
       hasUnresolvedBlockingIssues: false,
+      reviewTags: ['spelling', 'addon-parent'],
     });
     await MenuItem.create({
       ...base,

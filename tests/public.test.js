@@ -88,6 +88,35 @@ describe('public menu API', () => {
     }
   });
 
+  it('orders the recommended menu by category and item display order', async () => {
+    const categoriesResponse = await request(app).get(`${API}/menu/categories`).expect(200);
+    const categories = categoriesResponse.body.data.categories;
+
+    const items = [];
+    for (const page of [1, 2]) {
+      const response = await request(app)
+        .get(`${API}/menu/items`)
+        .query({ page, limit: 60, sort: 'recommended' })
+        .expect(200);
+      items.push(...response.body.data.items);
+    }
+
+    expect(items).toHaveLength(111);
+    const grouped = new Map();
+    for (const item of items) {
+      if (!grouped.has(item.category.slug)) grouped.set(item.category.slug, []);
+      grouped.get(item.category.slug).push(item);
+    }
+
+    expect([...grouped.keys()]).toEqual(
+      categories.filter((category) => category.itemCount > 0).map((category) => category.slug),
+    );
+    for (const categoryItems of grouped.values()) {
+      const order = categoryItems.map((item) => item.displayOrder);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    }
+  });
+
   it('returns detail options for an item and hides review metadata', async () => {
     const response = await request(app).get(`${API}/menu/items/whole-grilled-chicken`).expect(200);
     const { item } = response.body.data;
@@ -107,8 +136,13 @@ describe('public menu API', () => {
     expect(fries.body.data.item.price).toBe(4000);
 
     const avocado = await request(app).get(`${API}/menu/items/avocado-salad`).expect(200);
-    expect(avocado.body.data.item.isOrderable).toBe(false);
-    expect(avocado.body.data.item.orderabilityNote).toMatch(/staff verification/i);
+    expect(avocado.body.data.item.isOrderable).toBe(true);
+    expect(avocado.body.data.item.orderabilityNote).toBe('');
+    expect(avocado.body.data.item.addonGroups[0].options[0]).toMatchObject({
+      name: 'With Grilled chicken breast (+3k)',
+      displayName: 'Grilled chicken breast',
+      price: 3000,
+    });
   });
 
   it('returns a clean 404 for unknown items and categories', async () => {
@@ -210,13 +244,24 @@ describe('server-authoritative order quote', () => {
   });
 
   it('rejects items awaiting staff verification or review resolution', async () => {
-    const blockedByTags = await postWithCsrf(
-      '/orders/quote',
-      { items: [{ slug: 'avocado-salad', quantity: 1 }] },
-      csrfTokens,
-    ).expect(409);
+    await MenuItem.updateOne(
+      { slug: 'avocado-salad' },
+      { $set: { hasUnresolvedBlockingIssues: true } },
+    );
+    try {
+      const blockedByReview = await postWithCsrf(
+        '/orders/quote',
+        { items: [{ slug: 'avocado-salad', quantity: 1 }] },
+        csrfTokens,
+      ).expect(409);
 
-    expect(blockedByTags.body.error.code).toBe('ITEM_NOT_ORDERABLE');
+      expect(blockedByReview.body.error.code).toBe('ITEM_REVIEW_REQUIRED');
+    } finally {
+      await MenuItem.updateOne(
+        { slug: 'avocado-salad' },
+        { $set: { hasUnresolvedBlockingIssues: false } },
+      );
+    }
 
     await MenuItem.updateOne(
       { slug: 'french-fries' },

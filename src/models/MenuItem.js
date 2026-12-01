@@ -27,6 +27,11 @@ const addonOptionSchema = new mongoose.Schema(
       minlength: 1,
       maxlength: 90,
     },
+    displayName: {
+      type: String,
+      trim: true,
+      maxlength: 90,
+    },
     price: {
       type: Number,
       required: true,

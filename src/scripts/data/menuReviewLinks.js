@@ -16,7 +16,7 @@ export const MENU_REVIEW_ISSUE_LINKS = Object.freeze({
     affectedSlugs: ['chicken-caesar-salad'],
   },
   'fabfood-sandwich-duplicate': {
-    affectedSlugs: ['fabfood-sandwich', 'fabfood-sandwich-pizza'],
+    affectedSlugs: ['fabfood-sandwich-pizza'],
   },
   'bbg-steak-pizza': {
     affectedSlugs: ['bbg-steak-pizza'],
