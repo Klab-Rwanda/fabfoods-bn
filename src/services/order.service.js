@@ -17,6 +17,8 @@ import { isOnlinePaymentMethod, getPaymentProvider } from '../payments/providers
 import { enqueueEmail } from './email.service.js';
 import { listTransactionsForOrder } from './payment.service.js';
 import { badRequest, conflict, notFound, serviceUnavailable } from '../utils/errors.js';
+import logger from '../utils/logger.js';
+import env from '../config/env.js';
 
 const STATUS_COPY = {
   [ORDER_STATUSES.PENDING_PAYMENT]: {
@@ -121,15 +123,78 @@ function addHistory(order, status, note, changedBy = null) {
   order.statusHistory.push({ status, note, changedBy, changedAt: new Date() });
 }
 
-async function notifyOrder(order, template, payload, dedupeKey) {
-  await enqueueEmail({
-    to: order.customer.email,
-    template,
-    payload,
-    dedupeKey,
-    user: order.user,
-    order: order._id,
-  });
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email ?? '').trim());
+}
+
+function adminOrderDashboardUrl() {
+  const base = env.clientOrigins?.[0];
+  return base ? `${base.replace(/\/$/, '')}/admin/orders` : null;
+}
+
+async function notifyOrder(order, template, payload, dedupeKey, options = {}) {
+  try {
+    await enqueueEmail({
+      to: options.to ?? order.customer.email,
+      template,
+      payload,
+      dedupeKey,
+      user: order.user,
+      order: order._id,
+      replyTo: options.replyTo,
+    });
+  } catch (error) {
+    logger.error('Order email notification failed after persistence', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      template,
+      recipient: options.to ?? order.customer?.email ?? null,
+      message: error?.message,
+    });
+  }
+}
+
+async function notifyRestaurantNewOrder(order) {
+  const recipient = env.ORDER_NOTIFICATION_EMAIL;
+  if (!recipient) {
+    logger.warn('Order notification skipped: ORDER_NOTIFICATION_EMAIL is not configured', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+    });
+    return;
+  }
+
+  const customerEmail = String(order.customer?.email ?? '').trim().toLowerCase();
+  const replyTo = isValidEmail(customerEmail)
+    ? { email: customerEmail, name: order.customer?.name }
+    : null;
+
+  if (!replyTo) {
+    logger.warn('Order notification Reply-To omitted due to missing/invalid customer email', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+    });
+  }
+
+  try {
+    await notifyOrder(
+      order,
+      'order_admin_notification',
+      {
+        order: toPublicOrder(order),
+        dashboardUrl: adminOrderDashboardUrl(order),
+      },
+      `order-admin-notification:${order._id}`,
+      { to: recipient, replyTo },
+    );
+  } catch (error) {
+    logger.error('Restaurant order notification failed after persistence', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      recipient,
+      message: error?.message,
+    });
+  }
 }
 
 export async function createOrder(input, user = null, idempotencyKey = null) {
@@ -265,12 +330,30 @@ export async function createOrder(input, user = null, idempotencyKey = null) {
     }
   }
 
-  await notifyOrder(
-    order,
-    'order_confirmation',
-    { order: toPublicOrder(order) },
-    `order-confirmation:${order._id}`,
-  );
+  try {
+    await notifyOrder(
+      order,
+      'order_confirmation',
+      { order: toPublicOrder(order) },
+      `order-confirmation:${order._id}`,
+    );
+  } catch (error) {
+    logger.error('Order confirmation notification failed after persistence', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      message: error?.message,
+    });
+  }
+
+  try {
+    await notifyRestaurantNewOrder(order);
+  } catch (error) {
+    logger.error('Restaurant order notification failed after persistence', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      message: error?.message,
+    });
+  }
 
   return {
     order: toPublicOrder(order),

@@ -4,9 +4,19 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRootEnvPath = path.resolve(currentDir, '../../.env');
+const srcEnvPath = path.resolve(currentDir, '../.env');
+const monorepoRootEnvPath = path.resolve(currentDir, '../../../.env');
 
-dotenv.config({ path: path.resolve(currentDir, '../.env') });
-dotenv.config({ path: path.resolve(currentDir, '../../../.env') });
+export const ENV_FILE_PATHS = Object.freeze([
+  srcEnvPath,
+  repoRootEnvPath,
+  monorepoRootEnvPath,
+]);
+
+for (const envPath of ENV_FILE_PATHS) {
+  dotenv.config({ path: envPath });
+}
 
 const booleanFromEnv = (defaultValue) =>
   z.preprocess((value) => {
@@ -51,9 +61,14 @@ const schema = z
     EMAIL_DELIVERY_ENABLED: booleanFromEnv(false),
     BREVO_API_KEY: z.string().optional().default(''),
     BREVO_API_URL: z.string().url().default('https://api.brevo.com/v3/smtp/email'),
+    BREVO_SENDER_EMAIL: z.string().optional().default(''),
+    BREVO_SENDER_NAME: z.string().optional().default(''),
     EMAIL_FROM_EMAIL: z.string().optional().default(''),
     EMAIL_FROM_NAME: z.string().optional().default('Fabs Restaurant'),
+    ORDER_NOTIFICATION_EMAIL: z.string().optional().default(''),
     EMAIL_OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
+    EMAIL_LOGO_URL: z.string().trim().optional().default(''),
+    PUBLIC_BASE_URL: z.string().trim().optional().default(''),
     CLOUDINARY_CLOUD_NAME: z.string().trim().optional().default(''),
     CLOUDINARY_API_KEY: z.string().trim().optional().default(''),
     CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
@@ -110,15 +125,42 @@ const schema = z
     }
 
     if (value.EMAIL_DELIVERY_ENABLED) {
-      for (const key of ['BREVO_API_KEY', 'EMAIL_FROM_EMAIL']) {
-        if (!value[key]) {
-          ctx.addIssue({
-            code: 'custom',
-            path: [key],
-            message: 'is required when EMAIL_DELIVERY_ENABLED is true',
-          });
-        }
+      const senderEmail = value.BREVO_SENDER_EMAIL || value.EMAIL_FROM_EMAIL;
+      if (!value.BREVO_API_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BREVO_API_KEY'],
+          message: 'is required when EMAIL_DELIVERY_ENABLED is true',
+        });
       }
+      if (!senderEmail) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BREVO_SENDER_EMAIL'],
+          message: 'BREVO_SENDER_EMAIL or EMAIL_FROM_EMAIL is required when EMAIL_DELIVERY_ENABLED is true',
+        });
+      }
+      if (!value.ORDER_NOTIFICATION_EMAIL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ORDER_NOTIFICATION_EMAIL'],
+          message: 'is required when EMAIL_DELIVERY_ENABLED is true',
+        });
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.ORDER_NOTIFICATION_EMAIL)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ORDER_NOTIFICATION_EMAIL'],
+          message: 'must be a valid email address',
+        });
+      }
+    }
+
+    if (value.ORDER_NOTIFICATION_EMAIL && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.ORDER_NOTIFICATION_EMAIL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ORDER_NOTIFICATION_EMAIL'],
+        message: 'must be a valid email address',
+      });
     }
 
     if (value.NODE_ENV === 'production' && !value.BREVO_API_URL.startsWith('https://')) {
@@ -127,6 +169,11 @@ const schema = z
         path: ['BREVO_API_URL'],
         message: 'must use https in production',
       });
+    }
+    for (const key of ['EMAIL_LOGO_URL', 'PUBLIC_BASE_URL']) {
+      if (value[key] && !/^https?:\/\//i.test(value[key])) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'must be an absolute http(s) URL' });
+      }
     }
 
     const cloudinaryKeys = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
@@ -171,9 +218,21 @@ const clientOrigins = parsed.data.CLIENT_ORIGIN.split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+const brevoSenderEmail = parsed.data.BREVO_SENDER_EMAIL || parsed.data.EMAIL_FROM_EMAIL;
+const brevoSenderName = parsed.data.BREVO_SENDER_NAME || parsed.data.EMAIL_FROM_NAME || 'FAB FOODS';
+const orderNotificationEmail = (parsed.data.ORDER_NOTIFICATION_EMAIL || '').trim().toLowerCase();
+const publicBaseUrl = (parsed.data.PUBLIC_BASE_URL || clientOrigins[0] || '').replace(/\/+$/, '');
+
 export const env = Object.freeze({
   ...parsed.data,
   clientOrigins,
+  BREVO_SENDER_EMAIL: brevoSenderEmail,
+  BREVO_SENDER_NAME: brevoSenderName,
+  EMAIL_FROM_EMAIL: brevoSenderEmail,
+  EMAIL_FROM_NAME: brevoSenderName,
+  ORDER_NOTIFICATION_EMAIL: orderNotificationEmail,
+  PUBLIC_BASE_URL: publicBaseUrl,
+  EMAIL_LOGO_URL: parsed.data.EMAIL_LOGO_URL,
   isProduction: parsed.data.NODE_ENV === 'production',
   isDemo: parsed.data.DEMO_MODE === 'true',
   isTest: parsed.data.NODE_ENV === 'test',

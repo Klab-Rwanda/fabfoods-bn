@@ -1,9 +1,14 @@
 {
-  "name": "@fab-foods/server",
+  "name": "fab-foods-backend",
   "version": "0.1.0",
   "private": true,
+  "description": "FAB FOODS backend API",
   "type": "module",
   "main": "src/server.js",
+  "engines": {
+    "node": ">=22.12.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",

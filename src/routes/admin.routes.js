@@ -1,5 +1,5 @@
 ﻿import { Router } from 'express';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission, requireAnyPermission } from '../middleware/auth.js';
 import { list as cateringRequests } from '../controllers/catering.controller.js';
 import {
   create as createInvitation,
@@ -219,7 +219,7 @@ router.post(
 );
 router.patch(
   '/menu/items/:id',
-  requirePermission(PERMISSIONS.MENU_ITEMS_UPDATE),
+  requireAnyPermission(PERMISSIONS.MENU_ITEMS_UPDATE, PERMISSIONS.MENU_IMAGES_MANAGE),
   validateObjectId('id', 'menu item id'),
   validate(adminMenuItemUpdateSchema),
   updateMenuItem,

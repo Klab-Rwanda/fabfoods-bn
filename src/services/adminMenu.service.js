@@ -4,6 +4,7 @@ import {
   MENU_REVIEW_STATUSES,
   ROLES,
 } from '../config/constants.js';
+import { PERMISSIONS, hasPermission } from '../config/permissions.js';
 import MenuCategory from '../models/MenuCategory.js';
 import MenuItem from '../models/MenuItem.js';
 import MenuReviewIssue from '../models/MenuReviewIssue.js';
@@ -19,6 +20,13 @@ function idOf(actor) {
 
 function roleOf(actor) {
   return typeof actor === 'string' ? null : (actor?.role ?? null);
+}
+
+function actorHasPermission(actor, permission) {
+  if (actor && typeof actor === 'object' && Array.isArray(actor.permissions)) {
+    return actor.permissions.includes(permission);
+  }
+  return hasPermission(roleOf(actor), permission);
 }
 
 function toAdminCategory(category) {
@@ -221,10 +229,34 @@ export async function listAdminReviewIssues() {
 }
 
 export async function updateAdminMenuItem(id, input, actor) {
+  const canUpdateItem = actorHasPermission(actor, PERMISSIONS.MENU_ITEMS_UPDATE);
+  const canManageImages = actorHasPermission(actor, PERMISSIONS.MENU_IMAGES_MANAGE);
+
+  const imageFieldsRequested = input.image !== undefined || input.gallery !== undefined;
+  const itemFieldsRequested =
+    input.categorySlug !== undefined ||
+    input.note !== undefined ||
+    ['name', 'description', 'price', 'isAvailable', 'isFeatured', 'displayOrder', 'sizeOptions', 'servingOptions', 'addonGroups']
+      .some((field) => input[field] !== undefined);
+
+  // Enforce field-level authorization before loading/mutating. Uses server-resolved
+  // actor permissions (req.user), never frontend-supplied flags from request body.
+  if (imageFieldsRequested && !canManageImages) {
+    throw forbidden('You do not have permission to manage menu images');
+  }
+  if (itemFieldsRequested && !canUpdateItem) {
+    throw forbidden('You do not have permission to update menu items');
+  }
+  if (!imageFieldsRequested && !itemFieldsRequested) {
+    if (!canUpdateItem && !canManageImages) {
+      throw forbidden('You do not have permission to update menu items');
+    }
+  }
+
   const item = await MenuItem.findById(id);
   if (!item) throw notFound('Menu item not found');
 
-  if (input.categorySlug) {
+  if (input.categorySlug !== undefined) {
     const category = await MenuCategory.findOne({ slug: input.categorySlug });
     if (!category) throw badRequest(`Unknown category: ${input.categorySlug}`);
     item.category = category._id;

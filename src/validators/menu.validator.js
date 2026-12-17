@@ -40,6 +40,7 @@ export const sizeOptionSchema = z
 const addonOptionSchema = z
   .object({
     name: z.string().trim().min(1).max(90),
+    displayName: z.string().trim().min(1).max(90).optional(),
     price: priceSchema,
     isDefault: z.boolean().default(false),
     isAvailable: z.boolean().default(true),

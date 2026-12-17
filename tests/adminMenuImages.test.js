@@ -23,11 +23,17 @@ describe('admin menu image validation', () => {
     ).toBe(true);
   });
 
-  it('rejects unrelated image hosts', () => {
-    const result = adminMenuItemUpdateSchema.safeParse({
-      image: { url: 'https://example.com/random.jpg' },
+  it('accepts manual HTTPS image URLs and rejects non-HTTPS URLs', () => {
+    expect(
+      adminMenuItemUpdateSchema.safeParse({
+        image: { url: 'https://example.com/random.jpg', alt: 'Manual image' },
+      }).success,
+    ).toBe(true);
+
+    const insecure = adminMenuItemUpdateSchema.safeParse({
+      image: { url: 'http://example.com/random.jpg' },
     });
-    expect(result.success).toBe(false);
+    expect(insecure.success).toBe(false);
   });
 
   it('only deletes public IDs inside the managed upload folder', () => {
