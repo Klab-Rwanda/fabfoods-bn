@@ -55,6 +55,7 @@ function cloneAddonGroup(group) {
     displayOrder: group.displayOrder,
     options: group.options.map((option) => ({
       name: option.name,
+      ...(option.displayName ? { displayName: option.displayName } : {}),
       price: option.price,
       isDefault: option.isDefault,
       isAvailable: option.isAvailable,
@@ -152,6 +153,7 @@ export function buildMenuSeedData(manifest) {
 
       group.options.push({
         name: addon.name,
+        displayName: addon.displayName,
         price: addon.price,
         isDefault: false,
         isAvailable: true,

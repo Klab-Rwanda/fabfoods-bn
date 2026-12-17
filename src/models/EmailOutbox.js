@@ -31,7 +31,11 @@ const emailOutboxSchema = new mongoose.Schema(
 emailOutboxSchema.index({ status: 1, nextAttemptAt: 1 });
 emailOutboxSchema.index(
   { dedupeKey: 1 },
-  { unique: true, partialFilterExpression: { dedupeKey: { type: 'string' } } },
+  {
+    name: 'dedupeKey_1_correct',
+    unique: true,
+    partialFilterExpression: { dedupeKey: { $type: 'string' } },
+  },
 );
 
 const EmailOutbox = mongoose.models.EmailOutbox ?? mongoose.model('EmailOutbox', emailOutboxSchema);

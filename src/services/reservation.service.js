@@ -1,7 +1,9 @@
 ﻿import { randomInt } from 'node:crypto';
+import env from '../config/env.js';
 import { RESERVATION_SELECTION_STATUSES, RESERVATION_STATUSES } from '../config/constants.js';
 import { kigaliDateString, kigaliDayBounds, kigaliInstant } from '../config/time.js';
 import Reservation from '../models/Reservation.js';
+import logger from '../utils/logger.js';
 import { enqueueEmail } from './email.service.js';
 import { getSettings } from './settings.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
@@ -244,6 +246,36 @@ export async function createReservation(payload, user = null) {
         user: reservation.user,
         reservation: reservation._id,
       });
+
+      const notificationEmail = env.ORDER_NOTIFICATION_EMAIL?.trim().toLowerCase();
+      if (notificationEmail) {
+        const dashboardUrl = env.clientOrigins[0]
+          ? `${env.clientOrigins[0].replace(/\/+$/, '')}/admin/reservations`
+          : null;
+        try {
+          await enqueueEmail({
+            to: notificationEmail,
+            template: 'reservation_admin_notification',
+            payload: {
+              reservation: toPublicReservation(reservation),
+              dashboardUrl,
+              adminLocation: dashboardUrl ? null : 'FAB FOODS admin dashboard Reservations page',
+            },
+            dedupeKey: `reservation-admin-notification:${reservation._id}`,
+            reservation: reservation._id,
+            replyTo: reservation.email ? { email: reservation.email, name: reservation.name } : undefined,
+          });
+        } catch (error) {
+          logger.warn('Unable to queue admin reservation notification email', {
+            message: error.message,
+            reservationId: reservation._id?.toString(),
+          });
+        }
+      } else {
+        logger.warn('Admin reservation notification email not queued: ORDER_NOTIFICATION_EMAIL is not configured', {
+          reservationId: reservation._id?.toString(),
+        });
+      }
 
       return toPublicReservation(reservation);
     } catch (error) {

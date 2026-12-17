@@ -7,6 +7,14 @@ import logger from '../utils/logger.js';
 
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
 
+function normalizeReplyTo(replyTo) {
+  if (!replyTo?.email) return null;
+  return {
+    email: String(replyTo.email).trim().toLowerCase(),
+    ...(replyTo.name ? { name: String(replyTo.name).trim() } : {}),
+  };
+}
+
 export async function enqueueEmail({
   to,
   template,
@@ -16,15 +24,23 @@ export async function enqueueEmail({
   user,
   order,
   reservation,
+  replyTo,
 }) {
-  const rendered = renderEmailTemplate(template, payload);
-
   try {
+    if (dedupeKey) {
+      const existing = await EmailOutbox.findOne({ dedupeKey });
+      if (existing) return existing;
+    }
+    const rendered = renderEmailTemplate(template, payload);
+    const normalizedReplyTo = normalizeReplyTo(replyTo);
     const email = await EmailOutbox.create({
       to,
       template,
       subject: subject ?? rendered.subject,
-      payload,
+      payload: {
+        ...(payload ?? {}),
+        ...(normalizedReplyTo ? { replyTo: normalizedReplyTo } : {}),
+      },
       dedupeKey: dedupeKey ?? null,
       user: user ?? null,
       order: order ?? null,
@@ -75,6 +91,7 @@ export async function processEmailOutbox({ limit = env.EMAIL_OUTBOX_BATCH_SIZE }
         subject: email.subject,
         html: rendered.html,
         text: rendered.text,
+        replyTo: email.payload?.replyTo,
       });
       await EmailOutbox.updateOne(
         { _id: email._id },

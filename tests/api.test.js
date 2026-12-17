@@ -78,6 +78,8 @@ describe('CSRF protection', () => {
 
     expect(csrfCookie).toBeDefined();
     expect(csrfCookie).not.toContain('HttpOnly');
+    expect(csrfCookie).toContain('SameSite=Lax');
+    expect(csrfCookie).toContain('Path=/');
     expect(response.body.data.csrfToken).toMatch(/^[a-f0-9]{64}$/);
     expect(csrfCookie).toContain(response.body.data.csrfToken);
   });
@@ -93,6 +95,37 @@ describe('CSRF protection', () => {
       .expect(403);
 
     expect(response.body.error.code).toBe('CSRF_INVALID');
+  });
+
+  it('rejects when CSRF cookie is present but header is missing', async () => {
+    const { response } = await fetchCsrf();
+    const cookies = parseSetCookies(response);
+
+    const blocked = await request(app)
+      .post(`${API}/auth/register`)
+      .set('Cookie', cookieHeader(cookies))
+      .send({
+        name: 'Missing Header',
+        email: 'missingheader@example.com',
+        password: 'CorrectHorseBattery1',
+      })
+      .expect(403);
+
+    expect(blocked.body.error.code).toBe('CSRF_INVALID');
+  });
+
+  it('rejects when CSRF header is present but cookie is missing', async () => {
+    const blocked = await request(app)
+      .post(`${API}/auth/register`)
+      .set('X-CSRF-Token', 'f'.repeat(64))
+      .send({
+        name: 'Missing Cookie',
+        email: 'missingcookie@example.com',
+        password: 'CorrectHorseBattery1',
+      })
+      .expect(403);
+
+    expect(blocked.body.error.code).toBe('CSRF_INVALID');
   });
 
   it('rejects a token that does not match the cookie', async () => {
@@ -111,6 +144,29 @@ describe('CSRF protection', () => {
       .expect(403);
 
     expect(blocked.body.error.code).toBe('CSRF_INVALID');
+  });
+
+  it('accepts a matching CSRF cookie and header on a same-origin-style request', async () => {
+    const { tokens } = await fetchCsrf();
+    const response = await postWithCsrf(
+      '/orders/quote',
+      { items: [] },
+      tokens,
+    ).expect(400);
+
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects checkout order submission without CSRF and allows it past CSRF when token is valid', async () => {
+    const blocked = await request(app)
+      .post(`${API}/orders`)
+      .send({})
+      .expect(403);
+    expect(blocked.body.error.code).toBe('CSRF_INVALID');
+
+    const { tokens } = await fetchCsrf();
+    const allowedPastCsrf = await postWithCsrf('/orders', {}, tokens).expect(400);
+    expect(allowedPastCsrf.body.error.code).toBe('VALIDATION_ERROR');
   });
 });
 

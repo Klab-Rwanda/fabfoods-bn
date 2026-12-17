@@ -86,3 +86,12 @@ export function requirePermission(...permissions) {
     return next();
   };
 }
+
+export function requireAnyPermission(...permissions) {
+  return (req, _res, next) => {
+    if (!req.user) return next(unauthenticated('Sign in to continue'));
+    const allowed = permissions.some((permission) => hasPermission(req.user.role, permission));
+    if (!allowed) return next(forbidden('You do not have permission to do that'));
+    return next();
+  };
+}

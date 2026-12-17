@@ -8,10 +8,11 @@ import {
   USER_STATUS,
 } from '../config/constants.js';
 import AdminInvitation from '../models/AdminInvitation.js';
+import EmailOutbox from '../models/EmailOutbox.js';
 import User from '../models/User.js';
 import { createAdminInvitationToken, hashAdminInvitationToken } from '../security/tokens.js';
-import { isEmailConfigured, sendEmail } from '../emails/brevo.provider.js';
-import { renderEmailTemplate } from '../emails/templates.js';
+import { isEmailConfigured } from '../emails/brevo.provider.js';
+import { enqueueEmail, processEmailOutbox } from './email.service.js';
 import { badRequest, conflict, forbidden, notFound, serviceUnavailable } from '../utils/errors.js';
 import { toPublicUser } from '../utils/user.js';
 import { recordAudit } from './audit.service.js';
@@ -160,36 +161,50 @@ export async function createInvitation(input, actor, req) {
   let emailError = '';
 
   try {
-    const rendered = renderEmailTemplate('admin_invitation', {
-      name: input.name,
-      inviterName: actor.name,
-      inviteUrl: url,
-      expiresAt: expiresAtLabel,
-    });
-    const message = await sendEmail({
+    const outboxEmail = await enqueueEmail({
       to: input.email,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-    });
-    emailSent = true;
-    invitation.emailSentAt = new Date();
-    invitation.emailError = '';
-    await invitation.save();
-    await recordAudit(req, {
-      action: 'admin_invitation.send',
-      targetType: 'adminInvitation',
-      targetId: invitation._id,
-      summary: `Administrator invitation email sent to ${invitation.email}`,
-      metadata: {
-        email: invitation.email,
-        messageId: message?.messageId ?? null,
+      template: 'admin_invitation',
+      payload: {
+        name: input.name,
+        inviterName: actor.name,
+        inviteUrl: url,
+        expiresAt: expiresAtLabel,
       },
+      dedupeKey: `admin-invitation:${invitation._id}`,
     });
-  } catch (error) {
-    emailError = error.message.slice(0, 500);
-    invitation.emailError = emailError;
-    await invitation.save();
+    if (!outboxEmail) {
+      throw new Error('Unable to queue administrator invitation email');
+    }
+
+    const delivery = await processEmailOutbox({ limit: 20 });
+    const refreshedOutbox = await EmailOutbox.findById(outboxEmail._id);
+    emailSent = refreshedOutbox?.status === 'sent';
+    if (emailSent) {
+      invitation.emailSentAt = refreshedOutbox.sentAt ?? new Date();
+      invitation.emailError = '';
+      await invitation.save();
+      await recordAudit(req, {
+        action: 'admin_invitation.send',
+        targetType: 'adminInvitation',
+        targetId: invitation._id,
+        summary: `Administrator invitation email sent to ${invitation.email}`,
+        metadata: {
+          email: invitation.email,
+          messageId: refreshedOutbox.providerMessageId ?? null,
+        },
+      });
+    } else {
+      emailError = (
+        refreshedOutbox?.lastError ||
+        (delivery?.skipped ? delivery.reason : 'Invitation email was queued but not delivered yet')
+      ).slice(0, 500);
+      invitation.emailError = emailError;
+      await invitation.save();
+    }
+  } catch (_error) {
+    await releasePlaceholder(placeholder?._id);
+    await AdminInvitation.deleteOne({ _id: invitation._id });
+    throw serviceUnavailable('Unable to send administrator invitation email');
   }
 
   await recordAudit(req, {

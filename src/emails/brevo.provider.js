@@ -5,10 +5,21 @@ export function isEmailConfigured() {
   return Boolean(env.EMAIL_DELIVERY_ENABLED && env.BREVO_API_KEY && env.EMAIL_FROM_EMAIL);
 }
 
-export async function sendEmail({ to, subject, html, text }) {
+function normalizeRecipient(recipient) {
+  if (!recipient) return null;
+  if (typeof recipient === 'string') return { email: recipient };
+  if (recipient.email) return { email: recipient.email, ...(recipient.name ? { name: recipient.name } : {}) };
+  return null;
+}
+
+export async function sendEmail({ to, subject, html, text, replyTo }) {
   if (!isEmailConfigured()) {
     throw serviceUnavailable('Email delivery is not configured');
   }
+
+  const senderEmail = env.BREVO_SENDER_EMAIL || env.EMAIL_FROM_EMAIL;
+  const senderName = env.BREVO_SENDER_NAME || env.EMAIL_FROM_NAME || 'FAB FOODS';
+  const normalizedReplyTo = normalizeRecipient(replyTo);
 
   let response;
   try {
@@ -20,8 +31,9 @@ export async function sendEmail({ to, subject, html, text }) {
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: env.EMAIL_FROM_NAME, email: env.EMAIL_FROM_EMAIL },
-        to: [{ email: to }],
+        sender: { name: senderName, email: senderEmail },
+        to: [normalizeRecipient(to)].filter(Boolean),
+        ...(normalizedReplyTo ? { replyTo: normalizedReplyTo } : {}),
         subject,
         htmlContent: html,
         textContent: text,

@@ -47,11 +47,18 @@ const mediaInputSchema = z
 
     const localPath = /^\/images\/menu\/[A-Za-z0-9._-]+\.webp$/;
     const cloudinaryUrl = /^https:\/\/res\.cloudinary\.com\/[A-Za-z0-9_-]+\/image\/upload\//;
-    if (!localPath.test(value.url) && !cloudinaryUrl.test(value.url)) {
+    let isHttpsUrl = false;
+    try {
+      const parsedUrl = new URL(value.url);
+      isHttpsUrl = parsedUrl.protocol === 'https:';
+    } catch {
+      isHttpsUrl = false;
+    }
+    if (!localPath.test(value.url) && !cloudinaryUrl.test(value.url) && !isHttpsUrl) {
       ctx.addIssue({
         code: 'custom',
         path: ['url'],
-        message: 'must be a local menu asset or a secure Cloudinary URL',
+        message: 'must be a local menu asset or a secure HTTPS image URL',
       });
     }
   });
